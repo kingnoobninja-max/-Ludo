@@ -1,0 +1,89 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>日本 LUDO</title>
+<style>
+:root{--r:#bc002d}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;background:#fffdf8;color:#222;text-align:center}
+.s{display:none;padding:16px;max-width:560px;margin:auto}.s.on{display:block}
+#menu{padding-top:8vh;background:radial-gradient(circle at 50% 18%,var(--r) 0 70px,transparent 71px)}
+h1{margin:110px 0 4px;font-size:34px;letter-spacing:2px;color:var(--r)}.sub{color:#777;font-size:13px;margin-bottom:18px}
+input,select,button{font:inherit;font-size:17px;padding:13px;border-radius:12px;border:2px solid var(--r);margin:5px 0;width:100%;background:#fff}
+button{background:var(--r);color:#fff;border:0;font-weight:700}button:disabled{opacity:.4}button.alt{background:#fff;color:var(--r);border:2px solid var(--r)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.pl{display:flex;justify-content:space-between;align-items:center;padding:10px;margin:5px 0;border:1px solid #ddd;border-radius:10px;text-align:left}
+.pl button{width:auto;padding:6px 10px;font-size:13px}
+#bd{width:min(calc(100vw - 12px),calc(100vh - 250px),520px);aspect-ratio:1;display:block;margin:4px auto;touch-action:manipulation}
+#st{font-weight:700;margin:4px}#dice{font-size:40px}#log{font-size:13px;color:#555;min-height:18px}
+#qz{position:fixed;inset:0;background:rgba(188,0,45,.94);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px}
+#qz.on{display:flex}#qk{font-size:72px;margin:6px}#bar{height:8px;background:#fff;width:100%;max-width:400px;border-radius:4px}
+#qz button{background:#fff;color:var(--r);max-width:400px;border:0;font-size:22px}
+#toast{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:8px 14px;border-radius:20px;display:none;z-index:9}
+</style>
+<div id="toast"></div>
+<div class="s on" id="menu"><h1>日本 LUDO</h1><div class="sub">NIHON LUDO · Developed by KILLER亗BUNNY</div>
+<input id="nm" maxlength="12" placeholder="Nickname">
+<div id="avs"></div><button id="cr">Create Room</button>
+<div class="row"><input id="rc" maxlength="6" placeholder="Room code" style="text-transform:uppercase"><button class="alt" id="jn">Join Room</button></div>
+<p class="sub">Roll a 6 → answer a kanji quiz to leave home. Reach the finish → another quiz. 15 s per question.</p></div>
+<div class="s" id="lobby"><h2>Room <span id="code" style="color:var(--r)"></span></h2><button class="alt" id="sh">Share invite link</button>
+<div id="pls"></div><select id="lv"><option value="N5">JLPT N5 only</option><option value="N4">JLPT N4 only</option><option value="N5+N4">N5 + N4</option></select>
+<select id="mx"><option value="2">2 players</option><option value="3">3 players</option><option value="4">4 players</option></select><button id="rd" class="alt">Ready</button><button id="go">Start game</button><div id="lh" class="sub"></div></div>
+<div class="s" id="game"><div id="st"></div><canvas id="bd" width="720" height="720"></canvas>
+<div class="row" style="align-items:center"><div id="dice">🎲</div><button id="roll">Roll</button></div><div id="log"></div></div>
+<div class="s" id="end"><h1 style="margin-top:40px">🎉 勝利!</h1><h2 id="win"></h2><div id="stats" style="text-align:left;font-size:14px"></div><button onclick="location.href=location.pathname">Main menu</button></div>
+<div id="qz"><div id="qw"></div><div id="qk"></div><div id="qm"></div><p>What is the correct reading?</p><div id="bar"></div><div id="qo" style="width:100%;display:flex;flex-direction:column;align-items:center"></div></div>
+<script>
+const $=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pid=localStorage.pid||(localStorage.pid=Math.random().toString(36).slice(2)+Date.now().toString(36));
+const COL=['#d62828','#2a9d3a','#f2c200','#1d5fd1'],CN=['Red','Green','Yellow','Blue'],ST=[0,13,26,39];
+const PATH="1,6 2,6 3,6 4,6 5,6 6,5 6,4 6,3 6,2 6,1 6,0 7,0 8,0 8,1 8,2 8,3 8,4 8,5 9,6 10,6 11,6 12,6 13,6 14,6 14,7 14,8 13,8 12,8 11,8 10,8 9,8 8,9 8,10 8,11 8,12 8,13 8,14 7,14 6,14 6,13 6,12 6,11 6,10 6,9 5,8 4,8 3,8 2,8 1,8 0,8 0,7 0,6".split(' ').map(s=>s.split(',').map(Number));
+const HC=[[1,2,3,4,5].map(x=>[x,7]),[1,2,3,4,5].map(y=>[7,y]),[13,12,11,10,9].map(x=>[x,7]),[13,12,11,10,9].map(y=>[7,y])];
+let ws,S,room,name,qEnd=0,lastLog='',ac;
+const AV=['🌸','🦊','🐰','🐼','⛩️','🍙'];let av=AV[0];$('#avs').innerHTML=AV.map(a=>`<button class="alt" style="width:auto;display:inline-block;padding:6px 10px;margin:2px" data-a="${a}">${a}</button>`).join('');$('#avs').onclick=e=>{if(e.target.dataset.a){av=e.target.dataset.a;toast('Avatar '+av)}};
+function beep(f){try{ac=ac||new(window.AudioContext||webkitAudioContext)();const o=ac.createOscillator();o.frequency.value=f;o.connect(ac.destination);o.start();o.stop(ac.currentTime+.12)}catch(e){}}
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2500)}
+function show(id){document.querySelectorAll('.s').forEach(e=>e.classList.toggle('on',e.id===id))}
+const send=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+function conn(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/'+room);
+ ws.onopen=()=>send({t:'join',id:pid,name,av});
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='s'){const o=S;S=m;const qq=m.quiz||m.chal;if(qq){qEnd=Date.now()+qq.left;if(!o||!(o.quiz||o.chal))beep(660)}if(m.log!==lastLog){lastLog=m.log;beep(m.log.includes('✗')?180:m.log.includes('✓')?880:440)}render()}
+  else if(m.t==='e'){toast(m.m);room=null;S=null;ws.close();show('menu')}};
+ ws.onclose=()=>{if(room)setTimeout(conn,1500)}}
+function enter(c){name=$('#nm').value.trim();if(!name)return toast('Enter a nickname');room=c.toUpperCase();history.replaceState(0,'','?room='+room);conn()}
+$('#cr').onclick=()=>enter([...Array(5)].map(()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join(''));
+$('#jn').onclick=()=>$('#rc').value.length>=4?enter($('#rc').value):toast('Enter room code');
+const q=new URLSearchParams(location.search).get('room');if(q)$('#rc').value=q;
+$('#sh').onclick=()=>{const u=location.origin+'/?room='+room;navigator.share?navigator.share({title:'日本 LUDO',url:u}):navigator.clipboard.writeText(u).then(()=>toast('Link copied'))};
+$('#lv').onchange=e=>send({t:'level',v:e.target.value});$('#mx').onchange=e=>send({t:'max',v:+e.target.value});$('#rd').onclick=()=>send({t:'ready'});$('#go').onclick=()=>send({t:'start'});$('#roll').onclick=()=>send({t:'roll'});
+function xy(s,k,pos){if(pos<0){const b=[[2,2],[10,2],[10,10],[2,10]][s];return[b[0]+(k%2)*2,b[1]+(k>>1)*2]}
+ if(pos<=50)return PATH[(ST[s]+pos)%52];if(pos<56)return HC[s][pos-51];return[7+(k%2?.35:-.35),7+(k>>1?.35:-.35)]}
+function render(){if(!S)return;const me=S.players.findIndex(p=>p.id===pid);
+ if(S.phase==='lobby'){show('lobby');$('#code').textContent=room;$('#lv').value=S.level;const h=S.host===pid;$('#lv').disabled=!h;$('#mx').disabled=!h;$('#mx').value=S.max;$('#rd').style.display=h?'none':'';$('#rd').textContent=S.players[me]&&S.players[me].rd?'Not ready':'Ready';$('#go').style.display=h?'':'none';$('#go').disabled=S.players.length<2||!S.players.every(p=>p.rd);
+  $('#lh').textContent=h?'You are the host. 2–4 players.':'Waiting for the host to start…';
+  $('#pls').innerHTML=S.players.map(p=>`<div class="pl"><span>${p.id===S.host?'👑 ':''}${esc(p.av||'')} ${esc(p.name)} ${p.rd?'✅':'⏳'}${p.on?'':' (offline)'}</span>${h&&p.id!==pid?`<button onclick="send({t:'kick',id:'${esc(p.id)}'})">Remove</button>`:''}</div>`).join('');return}
+ if(S.phase==='ended'){show('end');const w=S.players.find(p=>p.id===S.winner);$('#win').textContent=w?(w.av||'')+' '+w.name+' wins!':'';const d=Math.round(S.dur/1000);
+  $('#stats').innerHTML=`<p>Match time: ${Math.floor(d/60)}m ${d%60}s</p>`+S.players.map(p=>{const s=p.st;if(!s)return'';return `<div class="pl" style="display:block"><b>${esc(p.av||'')} ${esc(p.name)}</b><br>Questions ${s.q} · ✓ ${s.ok} · ✗ ${s.q-s.ok}<br>N5 ${s.n5[0]}✓ ${s.n5[1]}✗ · N4 ${s.n4[0]}✓ ${s.n4[1]}✗<br>Challenges won ${s.cw} · lost ${s.cl}<details><summary>Quiz history</summary>${s.h.map(x=>esc(x[0])+' '+esc(x[1])+' ('+esc(x[2])+') → '+esc(x[3])+(x[4]?' ✓':' ✗')).join('<br>')}</details></div>`}).join('');return}
+ show('game');const cur=S.players[S.turn],mine=cur&&cur.id===pid;
+ $('#st').innerHTML=cur?`<span style="color:${COL[cur.seat]}">●</span> ${mine?'Your turn':esc(cur.name)+"'s turn"} · you: ${me>=0?CN[S.players[me].seat]:'spectator'}`:'';
+ $('#dice').textContent=S.dice?['','⚀','⚁','⚂','⚃','⚄','⚅'][S.dice]:'🎲';$('#roll').disabled=!(mine&&S.phase==='roll');$('#log').textContent=S.log||'';
+ if(S.phase==='move'&&mine)$('#st').innerHTML+=' — tap a glowing token';
+ const z=$('#qz'),Q=S.quiz||S.chal;z.classList.toggle('on',!!Q||S.phase==='capchoice');
+ if(S.phase==='capchoice'){const a=cur&&cur.id===pid;$('#qw').textContent='Capture!';$('#qk').textContent='⚔';$('#qm').textContent=a?'Choose:':'Waiting for '+(cur?cur.name:'')+'…';$('#qo').innerHTML='';
+  if(a)[['Normal capture','n'],['Kanji challenge','k']].forEach(([t,c])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>send({t:'cap',c});$('#qo').append(b)})}
+ else if(Q){const ch=!!S.chal,my=ch?((Q.att===pid||Q.def===pid)&&!Q.done.includes(pid)):Q.who===pid;
+  $('#qw').textContent=ch?'⚔ Kanji challenge — answer privately ('+Q.done.length+'/2)':(Q.kind==='release'?'Release quiz · ':'Finish quiz · ')+(my?'your answer':'someone is answering');$('#qk').textContent=Q.kanji;$('#qm').textContent='“'+Q.meaning+'”';
+  $('#qo').innerHTML='';Q.opts.forEach((o,i)=>{const b=document.createElement('button');b.textContent='ABCD'[i]+'. '+o;b.disabled=!my;b.onclick=()=>send({t:ch?'cans':'ans',i});$('#qo').append(b)})}
+ draw()}
+function draw(){const c=$('#bd'),x=c.getContext('2d'),u=c.width/15,me=S.players.findIndex(p=>p.id===pid);x.clearRect(0,0,720,720);x.lineWidth=1.5;x.strokeStyle='#999';
+ [[0,0],[9,0],[9,9],[0,9]].forEach((b,i)=>{x.fillStyle=COL[i];x.fillRect(b[0]*u,b[1]*u,6*u,6*u);x.fillStyle='#fff';x.fillRect((b[0]+1)*u,(b[1]+1)*u,4*u,4*u)});
+ const cell=(p,f)=>{x.fillStyle=f;x.fillRect(p[0]*u,p[1]*u,u,u);x.strokeRect(p[0]*u,p[1]*u,u,u)};
+ PATH.forEach((p,i)=>{cell(p,i%13===0?COL[i/13]:'#fff');if(i%13===8){x.fillStyle='#888';x.font=u*.7+'px sans-serif';x.textAlign='center';x.fillText('★',(p[0]+.5)*u,(p[1]+.75)*u)}});
+ HC.forEach((h,s)=>h.forEach(p=>cell(p,COL[s])));
+ x.fillStyle='#fff';x.fillRect(6*u,6*u,3*u,3*u);x.strokeRect(6*u,6*u,3*u,3*u);x.fillStyle='#bc002d';x.beginPath();x.arc(7.5*u,7.5*u,1.1*u,0,7);x.fill();
+ const cur=S.players[S.turn],mine=cur&&cur.id===pid&&S.phase==='move';
+ S.players.forEach((p,i)=>S.tok[i].forEach((pos,k)=>{const[a,b]=xy(p.seat,k,pos);x.beginPath();x.arc((a+.5)*u,(b+.5)*u,u*.36,0,7);x.fillStyle=COL[p.seat];x.fill();x.strokeStyle='#000';x.lineWidth=2;x.stroke();
+  x.fillStyle='#000';x.font='bold '+u*.4+'px sans-serif';x.textAlign='center';x.fillText(k+1,(a+.5)*u,(b+.65)*u);
+  if(mine&&i===S.turn&&S.moves.includes(k)){x.beginPath();x.arc((a+.5)*u,(b+.5)*u,u*.5,0,7);x.strokeStyle='#ff9800';x.lineWidth=4;x.stroke()}}))}
+$('#bd').onclick=e=>{if(!S||S.phase!=='move'||S.players[S.turn].id!==pid)return;const r=e.target.getBoundingClientRect(),f=720/r.width,px=(e.clientX-r.left)*f/48,py=(e.clientY-r.top)*f/48,s=S.players[S.turn].seat;
+ let best=null,bd=1.2;S.moves.forEach(k=>{const[a,b]=xy(s,k,S.tok[S.turn][k]),d=Math.hypot(a+.5-px,b+.5-py);if(d<bd){bd=d;best=k}});if(best!==null)send({t:'move',k:best})};
+setInterval(()=>{if(S&&S.quiz)$('#bar').style.width=Math.max(0,(qEnd-Date.now())/(S.chal?200:150))+'%'},100);
+</script></html>
